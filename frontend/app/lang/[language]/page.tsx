@@ -30,7 +30,10 @@ export async function generateMetadata({
   params: Promise<{ language: string }>;
 }): Promise<Metadata> {
   const { language } = await params;
-  const lang = (await resolveLang(decodeURIComponent(language))) ?? decodeURIComponent(language);
+  const resolved = await resolveLang(decodeURIComponent(language));
+  // 流式渲染下 notFound() 返回 200，未知语言要显式 noindex 防 soft-404 被收录
+  if (resolved === null) return { title: "Not found", robots: { index: false } };
+  const lang = resolved;
   const { getLocale } = await import("@/lib/i18n-server");
   const en = (await getLocale()) === "en";
   return {
