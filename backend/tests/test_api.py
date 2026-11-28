@@ -92,6 +92,24 @@ def test_search_keyword(client, make_project):
     assert [p["full_name"] for p in out] == ["a/kube"]
 
 
+def test_search_relevance_exact_name_first(client, make_project):
+    # 描述里提到 react 的高分项目不应压过仓库名正好叫 react 的项目
+    make_project(full_name="x/gym", owner="x", name="gym", description="built with react", score=95)
+    make_project(full_name="react/react", owner="react", name="react", description="UI library", score=60)
+    make_project(full_name="y/react-native", owner="y", name="react-native", description="mobile", score=70)
+    out = client.get("/api/search?q=react").json()
+    assert [p["full_name"] for p in out] == ["react/react", "y/react-native", "x/gym"]
+    # 显式选别的排序时不插相关性
+    out2 = client.get("/api/search?q=react&sort=stars").json()
+    assert len(out2) == 3
+
+
+def test_search_like_wildcards_escaped(client, make_project):
+    make_project(full_name="a/plain", description="nothing special")
+    assert client.get("/api/search?q=%25").json() == []
+    assert client.get("/api/search?q=_").json() == []
+
+
 def test_project_detail_and_404(client, make_project):
     make_project(full_name="acme/widget", category="ai-ml")
     ok = client.get("/api/projects/acme/widget")

@@ -5,6 +5,20 @@ import JsonLd from "@/components/JsonLd";
 import { itemListLd } from "@/lib/jsonld";
 import Pagination from "@/components/Pagination";
 import SortSelect from "@/components/SortSelect";
+import { notFound, permanentRedirect } from "next/navigation";
+
+/** 把 URL 里的语言名解析成库里的规范大小写（/lang/python → Python）。
+ *  取不到语言列表时原样返回，避免后端抖动把页面打成 404。 */
+async function resolveLang(raw: string): Promise<string | null> {
+  try {
+    const list = await api.languages();
+    if (!list?.length) return raw;
+    if (list.includes(raw)) return raw;
+    return list.find((l) => l.toLowerCase() === raw.toLowerCase()) ?? null;
+  } catch {
+    return raw;
+  }
+}
 
 // 动态渲染（仍为 SSR，SEO 不受影响）：避免构建期依赖 backend 在线做 SSG，
 // 且页面读 cookie（i18n）与 ISR 静态化冲突会 500；后端榜单有 Redis 缓存撑性能
@@ -16,7 +30,7 @@ export async function generateMetadata({
   params: Promise<{ language: string }>;
 }): Promise<Metadata> {
   const { language } = await params;
-  const lang = decodeURIComponent(language);
+  const lang = (await resolveLang(decodeURIComponent(language))) ?? decodeURIComponent(language);
   const { getLocale } = await import("@/lib/i18n-server");
   const en = (await getLocale()) === "en";
   return {
@@ -35,8 +49,15 @@ export default async function LanguagePage({
   searchParams: Promise<{ page?: string; sort?: string }>;
 }) {
   const { language } = await params;
-  const lang = decodeURIComponent(language);
+  const raw = decodeURIComponent(language);
+  const resolved = await resolveLang(raw);
+  if (resolved === null) notFound();
   const sp = await searchParams;
+  if (resolved !== raw) {
+    const qs = new URLSearchParams(Object.entries(sp).filter(([, v]) => typeof v === "string") as [string, string][]).toString();
+    permanentRedirect(`/lang/${encodeURIComponent(resolved)}${qs ? `?${qs}` : ""}`);
+  }
+  const lang = resolved;
   const page = Math.max(1, Number(sp.page) || 1);
   const sort = sp.sort || "score";
   const { getLocale } = await import("@/lib/i18n-server");

@@ -2,7 +2,7 @@
 from fastapi import APIRouter, Depends, Query, Response, BackgroundTasks
 
 from app.analytics import track, normalize_query, KIND_SEARCH
-from sqlalchemy import select, desc, or_, func
+from sqlalchemy import select, desc, or_, func, case
 from sqlalchemy.orm import Session
 
 from app.db import get_db
@@ -20,14 +20,39 @@ _SORT_FIELDS = {
 }
 
 
+def _escape_like(s: str) -> str:
+    """转义 LIKE 通配符，避免用户输入的 % / _ 变成通配。"""
+    return s.replace("\\", "\\\\").replace("%", "\\%").replace("_", "\\_")
+
+
+def _relevance(q: str):
+    """关键词相关性分层（越小越相关）：
+    0 仓库名完全相等（react → react/react）
+    1 仓库名前缀命中
+    2 full_name 含关键词（含 owner 命中）
+    3 topic 完全相等
+    4 其余（仅描述 / topic 子串命中）
+    """
+    ql = q.strip().lower()
+    esc = _escape_like(ql)
+    name = func.lower(Project.name)
+    return case(
+        (name == ql, 0),
+        (name.like(f"{esc}%", escape="\\"), 1),
+        (func.lower(Project.full_name).like(f"%{esc}%", escape="\\"), 2),
+        (Project.topics.any(ql), 3),
+        else_=4,
+    )
+
+
 def _apply_filters(stmt, q, language, category, min_stars, created_after=None):
-    if q:
-        pattern = f"%{q.lower()}%"
+    if q and q.strip():
+        pattern = f"%{_escape_like(q.strip().lower())}%"
         stmt = stmt.where(
             or_(
-                func.lower(Project.full_name).like(pattern),
-                func.lower(Project.description).like(pattern),
-                func.lower(func.array_to_string(Project.topics, " ")).like(pattern),
+                func.lower(Project.full_name).like(pattern, escape="\\"),
+                func.lower(Project.description).like(pattern, escape="\\"),
+                func.lower(func.array_to_string(Project.topics, " ")).like(pattern, escape="\\"),
             )
         )
     if language:
@@ -117,5 +142,10 @@ def search(
     ).scalar_one()
     response.headers["X-Total-Count"] = str(total)
 
-    stmt = base.order_by(desc(_SORT_FIELDS[sort])).offset(offset).limit(limit)
+    # 有关键词且是默认排序时，先按相关性分层再按综合分：否则搜 react 时
+    # react/react 会被描述里顺带提到 React 的高分项目挤到后面
+    order = [desc(_SORT_FIELDS[sort])]
+    if q and q.strip() and sort == "score":
+        order = [_relevance(q), desc(Project.score)]
+    stmt = base.order_by(*order).offset(offset).limit(limit)
     return db.execute(stmt).scalars().all()
