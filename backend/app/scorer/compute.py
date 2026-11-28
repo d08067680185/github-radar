@@ -67,20 +67,30 @@ def health_score(p: Project) -> float:
 
 
 def growth_score(db: Session, project_id: int, current_stars: int) -> float | None:
-    """近 7 日 star 增速归一化。无足够快照返回 None（冷启动）。"""
-    cutoff = date.today() - timedelta(days=7)
-    snap = db.execute(
-        select(ProjectSnapshot.stars)
+    """近 7 日 star 增速归一化。无足够快照返回 None（冷启动）。
+
+    取「≤7 天前最近一条」快照作基准。若快照有断档（如站点暂停一个月后恢复），
+    基准可能远早于 7 天前——此时按实际间隔天数把增长率折算回 7 日口径，
+    否则 35 天的增量会被当成 7 天，增长分被放大数倍。
+    """
+    today = date.today()
+    cutoff = today - timedelta(days=7)
+    row = db.execute(
+        select(ProjectSnapshot.stars, ProjectSnapshot.snapshot_date)
         .where(
             ProjectSnapshot.project_id == project_id,
             ProjectSnapshot.snapshot_date <= cutoff,
         )
         .order_by(ProjectSnapshot.snapshot_date.desc())
         .limit(1)
-    ).scalar_one_or_none()
-    if snap is None:
+    ).first()
+    if row is None:
         return None
-    rate = (current_stars - snap) / max(snap, 1)  # 7 日增长率
+    snap, snap_date = row
+    rate = (current_stars - snap) / max(snap, 1)
+    days = (today - snap_date).days
+    if days > 7:
+        rate *= 7 / days  # 折算为 7 日增长率
     # 7 日增长 20% 视为很高 → 映射到接近满分
     return max(0.0, min(1.0, rate / 0.20)) * 100
 

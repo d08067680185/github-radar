@@ -287,3 +287,20 @@ def test_stats(client, make_project):
     assert s["projects"] == 2
     assert s["languages"] == 2
     assert s["max_stars"] == 9000
+
+
+def test_growth_score_normalizes_snapshot_gap(db, make_project):
+    """快照断档（基准远早于 7 天前）时按实际天数折算回 7 日增长率。"""
+    from datetime import date, timedelta
+    from app.models import ProjectSnapshot
+    from app.scorer.compute import growth_score
+    today = date.today()
+    p7 = make_project(full_name="g/week", stars=1100)
+    p35 = make_project(full_name="g/gap", stars=1100)
+    db.add_all([
+        ProjectSnapshot(project_id=p7.id, snapshot_date=today - timedelta(days=7), stars=1000, forks=0, open_issues=0),
+        ProjectSnapshot(project_id=p35.id, snapshot_date=today - timedelta(days=35), stars=1000, forks=0, open_issues=0),
+    ])
+    db.commit()
+    assert growth_score(db, p7.id, 1100) == 50.0          # 7 日 +10% → 50 分
+    assert abs(growth_score(db, p35.id, 1100) - 10.0) < 1e-6  # 35 日 +10% ≈ 7 日 +2% → 10 分
