@@ -143,6 +143,14 @@ def discover(db: Session, min_stars: int | None = None, max_repos: int | None = 
     finally:
         client.close()
 
+    # 入库前按 github_id 记录改名（upsert 会覆盖 full_name，之后就查不到旧名了）
+    try:
+        from app.rename import record_renames
+        record_renames(db, repos)
+    except Exception as e:  # noqa: BLE001  别名是锦上添花，失败不影响入库
+        logger.warning("记录改名别名失败：%s", e)
+        db.rollback()
+
     now = datetime.now(timezone.utc)
     count = 0
     for r in repos:

@@ -1,9 +1,13 @@
 """综合评分。
 
-Phase 1：先实现 heat + activity + growth(若有快照)，health 用轻量规则。
-权重见蓝图：
-  score = 0.30*growth + 0.25*activity + 0.25*health + 0.20*heat
+score = 0.15*growth + 0.25*activity + 0.25*health + 0.35*heat
 冷启动期 growth 无快照 → 置 0，并把权重临时归一化到其余三项。
+
+2026-11-29 调权（原 0.30/0.25/0.25/0.20）：综合榜定位是「长期靠谱」，
+旧权重 + 7 日 20% 即满分的线性 growth 让前 50 里 44 个是不到一年的新项目，
+React/VSCode 排到 200~300 名。现在：growth 降权并改对数曲线（不再大面积 100 分
+并列）、health 纳入存续时间。正在火的新项目由 Trending/新星榜（按 growth_score
+排序，不受综合权重影响）负责展示。
 """
 import logging
 import math
@@ -17,7 +21,7 @@ from app.scorer.classify import classify
 
 logger = logging.getLogger(__name__)
 
-W_GROWTH, W_ACTIVITY, W_HEALTH, W_HEAT = 0.30, 0.25, 0.25, 0.20
+W_GROWTH, W_ACTIVITY, W_HEALTH, W_HEAT = 0.15, 0.25, 0.25, 0.35
 
 # heat 归一化基准：log10(stars) 大致落在 [2.7(=500), 5.3(=200k)]
 _HEAT_LO, _HEAT_HI = math.log10(500), math.log10(200_000)
@@ -51,19 +55,36 @@ def activity_score(pushed_at: datetime | None, last_release_at: datetime | None)
 
 
 def health_score(p: Project) -> float:
-    """轻量规则打分：有无 license / 描述 / topics / 主页 / 未归档。"""
+    """工程规范 + 存续时间：license 25 / 描述 15 / topics 每个 3(≤15) / 主页 10 /
+    未归档 5 / 存续时间 ≤30（满 2 年拿满，按天线性）。"""
     score = 0.0
     if p.license:
-        score += 30
+        score += 25
     if p.description:
-        score += 20
+        score += 15
     if p.topics:
-        score += min(len(p.topics), 5) * 4  # 最多 20
+        score += min(len(p.topics), 5) * 3  # 最多 15
     if p.homepage:
-        score += 15
+        score += 10
     if not p.is_archived:
-        score += 15
+        score += 5
+    created = getattr(p, "created_at", None)
+    if created is not None:
+        age_days = max(0, (_now() - created).days)
+        score += min(1.0, age_days / 730) * 30
     return min(100.0, score)
+
+
+# growth 曲线：对数映射，7 日增长 1%≈18、5%≈46、20%≈77、≥50%=100
+_GROWTH_UNIT, _GROWTH_CAP = 0.01, 0.50
+
+
+def growth_from_rate(rate: float) -> float:
+    """7 日增长率 → 0~100。对数曲线：低增长段有区分度，高增长不会大面积并列满分。"""
+    if rate <= 0:
+        return 0.0
+    v = math.log1p(rate / _GROWTH_UNIT) / math.log1p(_GROWTH_CAP / _GROWTH_UNIT)
+    return min(1.0, v) * 100
 
 
 def growth_score(db: Session, project_id: int, current_stars: int) -> float | None:
@@ -91,8 +112,7 @@ def growth_score(db: Session, project_id: int, current_stars: int) -> float | No
     days = (today - snap_date).days
     if days > 7:
         rate *= 7 / days  # 折算为 7 日增长率
-    # 7 日增长 20% 视为很高 → 映射到接近满分
-    return max(0.0, min(1.0, rate / 0.20)) * 100
+    return growth_from_rate(rate)
 
 
 def compute_all(db: Session) -> int:

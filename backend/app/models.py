@@ -220,3 +220,18 @@ class AnalyticsEvent(Base):
     created_at: Mapped[datetime] = mapped_column(
         DateTime(timezone=True), server_default=func.now(), index=True
     )
+
+
+class ProjectAlias(Base):
+    """仓库改名/转移后的旧名 → 项目。用于旧链接 /repo/旧owner/旧name 自动跳转。
+
+    来源：discover 入库时按 github_id 发现 full_name 变化；或详情 404 时向
+    GitHub 反查（GitHub 对改名仓库会 301 到新 id）。old_full_name 存小写。
+    """
+    __tablename__ = "project_aliases"
+
+    old_full_name: Mapped[str] = mapped_column(String(255), primary_key=True)
+    project_id: Mapped[int] = mapped_column(
+        BigInteger, ForeignKey("projects.id", ondelete="CASCADE"), index=True
+    )
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), server_default=func.now())

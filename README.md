@@ -7,7 +7,7 @@
 采集 → 每日快照 → 评分 → 榜单 的完整闭环：
 - **采集**：GitHub GraphQL API，多 token 轮换 + 限流重试
 - **快照**：每日记录 star/fork/issue（系统护城河，算增长趋势）
-- **评分**：综合 = 0.30 增长 + 0.25 活跃 + 0.25 健康 + 0.20 热度(log平滑)，冷启动期自动重分配 growth 权重
+- **评分**：综合 = 0.15 增长(对数曲线) + 0.25 活跃 + 0.25 健康(含存续时间) + 0.35 热度(log平滑)，冷启动期自动重分配 growth 权重
 - **双榜**：综合优质榜（按 score）+ Trending 榜（按 growth）
 - **接口**：`/api/rankings/top`、`/api/rankings/trending`、`/api/languages`
 - **调度**：APScheduler 每日 UTC 02:00 自动跑流水线

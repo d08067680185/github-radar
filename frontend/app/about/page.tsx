@@ -9,16 +9,16 @@ export const metadata: Metadata = {
 };
 
 const DIMS_ZH = [
-  { name: "增长趋势", weight: "30%", color: "var(--accent)", desc: "近 7 日 star 增长率。比绝对 star 数更能反映“正在变优秀”的项目。冷启动期(快照不足)暂记 0，权重按比例分摊给其余维度。" },
+  { name: "增长趋势", weight: "15%", color: "var(--accent)", desc: "近 7 日 star 增长率，按对数曲线映射（1%≈18 分、20%≈77 分、50% 封顶）。综合榜里只占小头——正在火的新项目请看 Trending / 新星榜。冷启动期(快照不足)暂记 0，权重按比例分摊给其余维度。" },
   { name: "维护活跃度", weight: "25%", color: "var(--accent-2)", desc: "基于最近一次 commit / release 距今天数做指数衰减——越久没更新得分越低。废弃项目会显著沉底。" },
-  { name: "项目健康度", weight: "25%", color: "var(--green)", desc: "工程规范度：是否有 LICENSE、描述、topics、主页，是否已归档。文档与规范齐全的项目更可信。" },
-  { name: "热度", weight: "20%", color: "var(--bronze)", desc: "对 star 数取对数(log)再归一化——避免超级项目永远霸榜，让有潜力的新秀也能冒头。" },
+  { name: "项目健康度", weight: "25%", color: "var(--green)", desc: "工程规范 + 存续时间：是否有 LICENSE、描述、topics、主页，是否已归档；项目存续越久越可信（满 2 年拿满这部分分）。" },
+  { name: "热度", weight: "35%", color: "var(--bronze)", desc: "对 star 数取对数(log)再归一化——经过长期检验的社区认可，同时避免超级项目永远霸榜。" },
 ];
 const DIMS_EN = [
-  { name: "Growth trend", weight: "30%", color: "var(--accent)", desc: "7-day star growth rate. A better signal of “becoming great” than absolute stars. During cold start (insufficient snapshots) it's 0 and its weight is redistributed to the other dimensions." },
+  { name: "Growth trend", weight: "15%", color: "var(--accent)", desc: "7-day star growth rate on a log curve (1%≈18, 20%≈77, capped at 50%). Only a small share of the overall score — see Trending / Rising for what's hot right now. During cold start (insufficient snapshots) it's 0 and its weight is redistributed to the other dimensions." },
   { name: "Maintenance activity", weight: "25%", color: "var(--accent-2)", desc: "Exponential decay on days since last commit / release — the staler, the lower. Abandoned projects sink noticeably." },
-  { name: "Project health", weight: "25%", color: "var(--green)", desc: "Engineering hygiene: LICENSE, description, topics, homepage, and whether archived. Well-documented projects rank higher." },
-  { name: "Popularity", weight: "20%", color: "var(--bronze)", desc: "log10 of stars, normalized — so mega-projects don't dominate forever and promising newcomers can surface." },
+  { name: "Project health", weight: "25%", color: "var(--green)", desc: "Engineering hygiene plus longevity: LICENSE, description, topics, homepage, archived status, and project age (full marks at 2 years)." },
+  { name: "Popularity", weight: "35%", color: "var(--bronze)", desc: "log10 of stars, normalized — long-term community validation, without letting mega-projects dominate forever." },
 ];
 
 export default async function AboutPage() {
@@ -67,10 +67,10 @@ export default async function AboutPage() {
         borderRadius: "var(--radius)", padding: "16px 18px", fontSize: 14.5,
         fontFamily: "ui-monospace, SFMono-Regular, Menlo, monospace", lineHeight: 1.9,
       }}>
-        score = <b style={{ color: "var(--accent)" }}>0.30</b> × {c.d1}
+        score = <b style={{ color: "var(--accent)" }}>0.15</b> × {c.d1}
         + <b style={{ color: "var(--accent-2)" }}>0.25</b> × {c.d2}
         + <b style={{ color: "var(--green)" }}>0.25</b> × {c.d3}
-        + <b style={{ color: "var(--bronze)" }}>0.20</b> × {c.d4}
+        + <b style={{ color: "var(--bronze)" }}>0.35</b> × {c.d4}
       </div>
       <p className="page-sub" style={{ marginTop: 10 }}>{c.norm}</p>
 

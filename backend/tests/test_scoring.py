@@ -2,7 +2,7 @@
 from datetime import datetime, timezone, timedelta
 from types import SimpleNamespace
 
-from app.scorer.compute import heat_score, activity_score, health_score
+from app.scorer.compute import heat_score, activity_score, health_score, growth_from_rate
 
 
 def _now():
@@ -54,20 +54,38 @@ def test_activity_bounded():
 
 # ---- 健康度（规则）----
 def _proj(**kw):
-    base = dict(license=None, description=None, topics=[], homepage=None, is_archived=False)
+    base = dict(license=None, description=None, topics=[], homepage=None, is_archived=False, created_at=None)
     base.update(kw)
     return SimpleNamespace(**base)
 
 
 def test_health_empty_project_low():
     # 只剩"未归档"加分
-    assert health_score(_proj()) == 15
+    assert health_score(_proj()) == 5
 
 
 def test_health_full_project_high():
     p = _proj(license="MIT", description="desc", topics=["a", "b", "c", "d", "e"],
-              homepage="https://x.com")
+              homepage="https://x.com", created_at=_now() - timedelta(days=800))
     assert health_score(p) == 100
+
+
+def test_health_age_rewards_longevity():
+    young = _proj(license="MIT", created_at=_now() - timedelta(days=30))
+    old = _proj(license="MIT", created_at=_now() - timedelta(days=400))
+    older = _proj(license="MIT", created_at=_now() - timedelta(days=2000))
+    assert health_score(young) < health_score(old) < health_score(older)
+    assert health_score(older) == health_score(_proj(license="MIT", created_at=_now() - timedelta(days=730)))
+
+
+# ---- 增长曲线 ----
+def test_growth_curve_monotonic_and_bounded():
+    vals = [growth_from_rate(r) for r in (0.001, 0.01, 0.05, 0.2, 0.5, 2.0)]
+    assert vals == sorted(vals)
+    assert growth_from_rate(0) == 0 and growth_from_rate(-0.1) == 0
+    assert growth_from_rate(0.5) == 100 and growth_from_rate(5) == 100
+    # 20% 不再直接满分（旧线性曲线的大面积并列问题）
+    assert 70 < growth_from_rate(0.2) < 85
 
 
 def test_health_archived_penalty():

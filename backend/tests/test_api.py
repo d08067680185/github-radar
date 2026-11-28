@@ -293,7 +293,7 @@ def test_growth_score_normalizes_snapshot_gap(db, make_project):
     """快照断档（基准远早于 7 天前）时按实际天数折算回 7 日增长率。"""
     from datetime import date, timedelta
     from app.models import ProjectSnapshot
-    from app.scorer.compute import growth_score
+    from app.scorer.compute import growth_score, growth_from_rate
     today = date.today()
     p7 = make_project(full_name="g/week", stars=1100)
     p35 = make_project(full_name="g/gap", stars=1100)
@@ -302,5 +302,33 @@ def test_growth_score_normalizes_snapshot_gap(db, make_project):
         ProjectSnapshot(project_id=p35.id, snapshot_date=today - timedelta(days=35), stars=1000, forks=0, open_issues=0),
     ])
     db.commit()
-    assert growth_score(db, p7.id, 1100) == 50.0          # 7 日 +10% → 50 分
-    assert abs(growth_score(db, p35.id, 1100) - 10.0) < 1e-6  # 35 日 +10% ≈ 7 日 +2% → 10 分
+    assert growth_score(db, p7.id, 1100) == growth_from_rate(0.10)
+    # 35 日 +10% 折算为 7 日 +2%
+    assert abs(growth_score(db, p35.id, 1100) - growth_from_rate(0.02)) < 1e-6
+
+
+def test_resolve_case_insensitive_and_renamed(client, db, make_project):
+    from app.rename import record_renames
+    p = make_project(full_name="facebook/react", owner="facebook", name="react", github_id=10270250)
+    # discover 发现同一 github_id 换了名字 → 记别名，然后 upsert 覆盖 full_name
+    assert record_renames(db, [{"github_id": 10270250, "full_name": "react/react"}]) == 1
+    db.commit()
+    p.full_name, p.owner = "react/react", "react"
+    db.commit()
+
+    r = client.get("/api/projects/facebook/react/resolve")
+    assert r.status_code == 200 and r.json() == {"full_name": "react/react"}
+    # 旧名大小写不同也能命中
+    assert client.get("/api/projects/Facebook/React/resolve").json()["full_name"] == "react/react"
+    # 当前名大小写不对 → 规范名
+    assert client.get("/api/projects/React/REACT/resolve").json()["full_name"] == "react/react"
+    # 已经是规范名 / 完全未知 / 非法字符 → 404（无跳转）
+    assert client.get("/api/projects/react/react/resolve").status_code == 404
+    assert client.get("/api/projects/no/such/resolve").status_code == 404
+    assert client.get("/api/projects/a%20b/c/resolve").status_code == 404
+
+
+def test_record_renames_ignores_unchanged(db, make_project):
+    from app.rename import record_renames
+    make_project(full_name="a/same", github_id=555)
+    assert record_renames(db, [{"github_id": 555, "full_name": "A/Same"}, {"github_id": 999, "full_name": "x/new"}]) == 0

@@ -43,7 +43,7 @@ npm run e2e                    # Playwright 冒烟（需前后端都在跑）
 `collector`（采集）→ `models.Project` 入库 →（每日）`ProjectSnapshot` 快照 → `scorer.compute`（评分+分类写回 Project）→ `api` 读榜 →（前端 SSG/ISR + 浏览器）。`scheduler.daily_pipeline` 把 discover→snapshot→score→invalidate 串成每日 UTC 02:00 任务，**仅当 `ENABLE_SCHEDULER=true` 时启用**（本地默认关，省配额）。
 
 ### 评分模型（`scorer/compute.py`）— 系统大脑
-`score = 0.30*growth + 0.25*activity + 0.25*health + 0.20*heat`，每维归一化 0–100。关键设计：
+`score = 0.15*growth + 0.25*activity + 0.25*health + 0.35*heat`，每维归一化 0–100（2026-11-29 由 0.30/0.25/0.25/0.20 调整：旧权重让综合榜前 50 有 44 个不满一年的新项目，与「长期靠谱」定位不符；新项目走 Trending/新星榜）。关键设计：
 - **heat 用 log10 平滑**，避免超级项目永远霸榜
 - **growth 依赖 `project_snapshots` 历史**；快照不足（冷启动）时 growth 记 0，并把其权重按比例分摊给其余三维
 - 分类（`classify.py`，**12 类**含「学习资源/Awesome」）也在 `compute_all` 里写回；信号优先级 = topics/描述 命中 > **AI 英文简介（`readme_summary_en`）兜底** > 语言强信号兜底。改数据后需重跑 score。⚠️带连字符的关键词（如 `machine-learning`）只有 topics 能匹配，描述/简介经 tokenize 会拆词
@@ -94,8 +94,8 @@ GitHub Search API 单查询硬上限 1000 条。`github_client.search_repos_shar
 每个维度是独立纯函数，归一化到 0–100；`compute_all` 逐项目算完写回 `Project` 各字段（`score`/`growth_score`/...）+ `category`。
 - **heat**：`log10(stars)` 线性映射到 `[_HEAT_LO=log10(500), _HEAT_HI=log10(200000)]` 区间再 clamp。stars≤0 记 0。
 - **activity**：基于距今天数的指数衰减。push 部分 `exp(-days/43)*80`（半衰期~30天，满分 80）+ release 部分 `exp(-rdays/90)*20`（满分 20）。`pushed_at` 为空记 0。
-- **health**：规则加分 = license(30) + description(20) + topics(每个4，最多20) + homepage(15) + 未归档(15)，封顶 100。**注意：当前不使用 `contributors` 字段**（虽已采集）。
-- **growth**：取 ≤7天前最近一条快照，`rate=(now-then)/then`，按 `rate/0.20` 映射（7日涨20%≈满分）。**无快照返回 `None`**（不是 0）——`compute_all` 据此判定冷启动并把 growth 的 0.30 权重按比例分摊给其余三维（`total = (W_act*act+W_hea*hea+W_heat*heat)/(W_act+W_hea+W_heat)`）。
+- **health**：规则加分 = license(25) + description(15) + topics(每个3，最多15) + homepage(10) + 未归档(5) + **存续时间(≤30，满 2 年拿满)**，封顶 100。**注意：当前不使用 `contributors` 字段**（虽已采集）。
+- **growth**：取 ≤7天前最近一条快照，`rate=(now-then)/then`；**快照断档(间隔>7天)按 `7/days` 折算回 7 日口径**；`growth_from_rate` 对数映射 `log1p(rate/0.01)/log1p(50)`（1%≈18、20%≈77、≥50%=100，避免大面积满分并列）。**无快照返回 `None`**（不是 0）——`compute_all` 据此判定冷启动并把 growth 的权重按比例分摊给其余三维（`total = (W_act*act+W_hea*hea+W_heat*heat)/(W_act+W_hea+W_heat)`）。
 改算法后务必更新 `tests/test_scoring.py`（纯函数，断言单调性/边界/衰减方向）。
 
 ### 前端组件职责（`frontend/components/`）

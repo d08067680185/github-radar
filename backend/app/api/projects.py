@@ -41,6 +41,16 @@ def project_detail(
     return data
 
 
+@router.get("/projects/{owner}/{name}/resolve")
+def project_resolve(owner: str, name: str, db: Session = Depends(get_db)):
+    """旧名/大小写不对的 owner/name → 规范 full_name（详情 404 时前端调用做跳转）。"""
+    from app.rename import resolve_full_name
+    full = resolve_full_name(db, owner, name)
+    if full is None or full == f"{owner}/{name}":
+        raise HTTPException(404, "no redirect")
+    return {"full_name": full}
+
+
 @router.get("/projects/{owner}/{name}/standing", response_model=StandingOut)
 def project_standing(owner: str, name: str, db: Session = Depends(get_db)):
     """项目在其所属领域内的相对定位：排名 / 总数 / 百分位 + 领域 Top 5。

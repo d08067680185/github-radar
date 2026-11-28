@@ -1,5 +1,5 @@
 import type { Metadata } from "next";
-import { notFound } from "next/navigation";
+import { notFound, permanentRedirect } from "next/navigation";
 import { api } from "@/lib/api";
 import { projectSummary, aiSummary } from "@/lib/format";
 import { getDict, getLocale } from "@/lib/i18n-server";
@@ -37,7 +37,8 @@ export async function generateMetadata({
 }): Promise<Metadata> {
   const { owner, name } = await params;
   const data = await load(owner, name);
-  if (!data) return {};
+  // 不存在（或待跳转的旧名）：流式下 notFound/redirect 返回 200，显式 noindex 防 soft-404
+  if (!data) return { robots: { index: false } };
   const { project } = data;
   const locale = await getLocale();
   const desc =
@@ -68,7 +69,14 @@ export default async function RepoPage({
     api.standing(owner, name).catch(() => null),
     api.extras(owner, name).catch(() => ({ readme_excerpt: null, latest_release: null })),
   ]);
-  if (!data) notFound();
+  if (!data) {
+    // 仓库改名/转移（如 facebook/react → react/react）或大小写不对：跳到规范地址
+    const target = await api.resolve(owner, name).catch(() => null);
+    if (target?.full_name) {
+      permanentRedirect(localeHref(`/repo/${target.full_name}`, await getLocale()));
+    }
+    notFound();
+  }
   const { project, history } = data;
   const t = await getDict();
   const locale = await getLocale();

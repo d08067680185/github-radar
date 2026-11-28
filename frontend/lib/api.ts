@@ -80,6 +80,9 @@ export const api = {
     get<MapTimeline>(`/api/map/timeline?limit=${limit}&days=${days}`),
   project: (owner: string, name: string) =>
     get<ProjectDetail>(`/api/projects/${owner}/${name}`),
+  /** 旧名/大小写不对 → 规范 full_name（改名仓库跳转用）；无跳转目标时抛错 */
+  resolve: (owner: string, name: string) =>
+    get<{ full_name: string }>(`/api/projects/${owner}/${name}/resolve`),
   history: (owner: string, name: string, days = 90) =>
     get<SnapshotPoint[]>(`/api/projects/${owner}/${name}/history?days=${days}`),
   similar: (owner: string, name: string, limit = 6) =>
