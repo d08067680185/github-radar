@@ -61,16 +61,21 @@ export default async function sitemap(): Promise<MetadataRoute.Sitemap> {
     // 全量项目详情页（原先只收前 200 个）；lastmod 取真实 push/采集时间，
     // 让搜索引擎按真实变化重抓。按综合分降序，前 500 个优先级略高。
     const ownerLast = new Map<string, Date>();
+    const ownerCount = new Map<string, number>();
     const repoPages: MetadataRoute.Sitemap = repos.map((r, i) => {
       const lm = r.lastmod ? new Date(r.lastmod) : now;
       const owner = r.full_name.split("/")[0];
+      ownerCount.set(owner, (ownerCount.get(owner) ?? 0) + 1);
       const prev = ownerLast.get(owner);
       if (!prev || lm > prev) ownerLast.set(owner, lm);
       return entry(`/repo/${r.full_name}`, {
         lastModified: lm, changeFrequency: "weekly", priority: i < 500 ? 0.6 : 0.4,
       });
     });
-    const orgPages: MetadataRoute.Sitemap = [...ownerLast.entries()].map(([owner, lm]) =>
+    // 只收录有 ≥2 个上榜项目的组织：单项目组织页与项目详情页内容几乎重复，属于单薄页
+    const orgPages: MetadataRoute.Sitemap = [...ownerLast.entries()]
+      .filter(([owner]) => (ownerCount.get(owner) ?? 0) >= 2)
+      .map(([owner, lm]) =>
       entry(`/org/${encodeURIComponent(owner)}`, { lastModified: lm, changeFrequency: "weekly", priority: 0.3 }),
     );
     return [...staticPages, ...langPages, ...catPages, ...repoPages, ...orgPages, ...digestPages, ...topicPages];
