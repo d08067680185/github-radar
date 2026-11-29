@@ -35,7 +35,7 @@ def recommend(
     if not favs:
         stmt = (
             select(Project)
-            .where(Project.is_archived.is_(False))
+            .where(Project.is_live)
             .order_by(desc(Project.score))
             .limit(limit)
         )
@@ -49,7 +49,7 @@ def recommend(
     # 4. 候选池：高分未收藏项目（取较大池子再重排）
     pool = db.execute(
         select(Project)
-        .where(Project.is_archived.is_(False))
+        .where(Project.is_live)
         .order_by(desc(Project.score))
         .limit(400)
     ).scalars().all()

@@ -35,7 +35,7 @@ def order_clauses(sort: str):
 
 
 def _base_query(language: str | None, category: str | None):
-    stmt = select(Project).where(Project.is_archived.is_(False))
+    stmt = select(Project).where(Project.is_live)
     if language:
         stmt = stmt.where(Project.language == language)
     if category:
@@ -46,7 +46,7 @@ def _base_query(language: str | None, category: str | None):
 def _count(db: Session, language: str | None, category: str | None) -> int:
     """匹配条件的总数（缓存），用于翻页。"""
     def loader():
-        stmt = select(func.count()).select_from(Project).where(Project.is_archived.is_(False))
+        stmt = select(func.count()).select_from(Project).where(Project.is_live)
         if language:
             stmt = stmt.where(Project.language == language)
         if category:
@@ -124,7 +124,7 @@ def rising_stars(
     def loader():
         stmt = (
             select(Project)
-            .where(Project.is_archived.is_(False), Project.created_at >= cutoff)
+            .where(Project.is_live, Project.created_at >= cutoff)
             .order_by(desc(Project.growth_score), desc(Project.score))
             .offset(offset).limit(limit)
         )
@@ -133,7 +133,7 @@ def rising_stars(
     def count_loader():
         return db.execute(
             select(func.count()).select_from(Project)
-            .where(Project.is_archived.is_(False), Project.created_at >= cutoff)
+            .where(Project.is_live, Project.created_at >= cutoff)
         ).scalar_one()
 
     response.headers["X-Total-Count"] = str(
@@ -183,7 +183,7 @@ def movers(
             .join(span, span.c.pid == Project.id)
             .join(s0, (s0.project_id == span.c.pid) & (s0.snapshot_date == span.c.d0))
             .join(s1, (s1.project_id == span.c.pid) & (s1.snapshot_date == span.c.d1))
-            .where(Project.is_archived.is_(False), span.c.d1 > span.c.d0, gain > 0)
+            .where(Project.is_live, span.c.d1 > span.c.d0, gain > 0)
         ).scalar_one()
 
     def loader():
@@ -196,7 +196,7 @@ def movers(
             .join(span, span.c.pid == Project.id)
             .join(s0, (s0.project_id == span.c.pid) & (s0.snapshot_date == span.c.d0))
             .join(s1, (s1.project_id == span.c.pid) & (s1.snapshot_date == span.c.d1))
-            .where(Project.is_archived.is_(False), span.c.d1 > span.c.d0, gain > 0)
+            .where(Project.is_live, span.c.d1 > span.c.d0, gain > 0)
             .order_by(desc(gain))
             .offset(offset).limit(limit)
         )
@@ -234,7 +234,7 @@ def map_nodes(db: Session = Depends(get_db), limit: int = Query(400, le=800)):
                 Project.growth_score, Project.activity_score, Project.health_score,
                 Project.heat_score, Project.category, Project.language,
             )
-            .where(Project.is_archived.is_(False))
+            .where(Project.is_live)
             .order_by(desc(Project.score))
             .limit(limit)
         ).all()
@@ -269,7 +269,7 @@ def map_timeline(
                 Project.id, Project.full_name, Project.stars, Project.score,
                 Project.growth_score, Project.category, Project.language,
             )
-            .where(Project.is_archived.is_(False))
+            .where(Project.is_live)
             .order_by(desc(Project.score))
             .limit(limit)
         ).all()
@@ -313,7 +313,7 @@ def stats(db: Session = Depends(get_db)):
     """站点总览统计（首页 Hero 用）。"""
     def loader():
         total = db.execute(
-            select(func.count()).select_from(Project).where(Project.is_archived.is_(False))
+            select(func.count()).select_from(Project).where(Project.is_live)
         ).scalar_one()
         langs = db.execute(
             select(func.count(func.distinct(Project.language))).where(Project.language.is_not(None))
@@ -341,7 +341,7 @@ def language_stats(db: Session = Depends(get_db)):
     def loader():
         rows = db.execute(
             select(Project.language, func.count())
-            .where(Project.language.is_not(None), Project.is_archived.is_(False))
+            .where(Project.language.is_not(None), Project.is_live)
             .group_by(Project.language)
             .order_by(func.count().desc())
         ).all()

@@ -37,6 +37,7 @@ export async function generateMetadata(): Promise<Metadata> {
       title: t.meta_title,
       description: t.meta_og_desc,
     },
+    twitter: { card: "summary_large_image", title: t.meta_title, description: t.meta_og_desc },
     alternates: { types: { "application/rss+xml": rss } },
   };
 }

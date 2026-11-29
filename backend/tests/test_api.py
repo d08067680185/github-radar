@@ -332,3 +332,70 @@ def test_record_renames_ignores_unchanged(db, make_project):
     from app.rename import record_renames
     make_project(full_name="a/same", github_id=555)
     assert record_renames(db, [{"github_id": 555, "full_name": "A/Same"}, {"github_id": 999, "full_name": "x/new"}]) == 0
+
+
+def test_prune_delists_instead_of_deleting(client, db, make_project):
+    """prune 软下线：项目从榜单/搜索/sitemap 消失但快照保留；超过 purge 期才真删。"""
+    from datetime import date, datetime, timedelta, timezone
+    from app.models import Project, ProjectSnapshot
+    from app.collector.discover import prune_stale
+    now = datetime.now(timezone.utc)
+    for i in range(3):
+        make_project(full_name=f"live/p{i}", description="radar thing", last_seen_at=now)
+    old = make_project(full_name="old/gone", description="radar thing", last_seen_at=now - timedelta(days=40))
+    ancient = make_project(full_name="old/ancient", last_seen_at=now - timedelta(days=200), is_delisted=True)
+    old_id, ancient_id = old.id, ancient.id
+    db.add(ProjectSnapshot(project_id=old_id, snapshot_date=date.today(), stars=1, forks=0, open_issues=0))
+    db.commit()
+
+    assert prune_stale(db) == 1
+    db.expunge_all()
+    assert db.get(Project, old_id).is_delisted is True
+    assert db.query(ProjectSnapshot).filter_by(project_id=old_id).count() == 1   # 快照保留
+    assert db.get(Project, ancient_id) is None                                  # 下线 >180 天才真删
+
+    names = {p["full_name"] for p in client.get("/api/rankings/top?limit=50").json()}
+    assert "old/gone" not in names and "live/p0" in names
+    assert "old/gone" not in {p["full_name"] for p in client.get("/api/search?q=radar").json()}
+    assert "old/gone" not in {r["full_name"] for r in client.get("/api/sitemap/repos").json()}
+    # 详情页仍可访问，但带 is_delisted 供前端 noindex
+    d = client.get("/api/projects/old/gone").json()
+    assert d["is_delisted"] is True
+
+
+def test_prune_safety_valve_ignores_already_delisted(db, make_project):
+    from datetime import datetime, timedelta, timezone
+    from app.collector.discover import prune_stale
+    now = datetime.now(timezone.utc)
+    # 大量历史下线项目不应把"在线僵尸占比"算高导致误判中止
+    for i in range(5):
+        make_project(full_name=f"gone/{i}", last_seen_at=now - timedelta(days=60), is_delisted=True)
+    for i in range(3):
+        make_project(full_name=f"live/{i}", last_seen_at=now)
+    make_project(full_name="new/stale", last_seen_at=now - timedelta(days=40))
+    assert prune_stale(db) == 1
+
+
+def test_snapshot_skips_delisted(db, make_project):
+    from app.models import ProjectSnapshot
+    from app.collector.snapshot import take_snapshots
+    a = make_project(full_name="s/live")
+    b = make_project(full_name="s/off", is_delisted=True)
+    assert take_snapshots(db) == 1
+    assert db.query(ProjectSnapshot).filter_by(project_id=b.id).count() == 0
+    assert db.query(ProjectSnapshot).filter_by(project_id=a.id).count() == 1
+
+
+def test_sitemap_repos_lastmod(client, make_project):
+    from datetime import datetime, timezone
+    make_project(full_name="m/x", pushed_at=datetime(2026, 1, 2, tzinfo=timezone.utc))
+    out = client.get("/api/sitemap/repos").json()
+    row = next(r for r in out if r["full_name"] == "m/x")
+    assert row["lastmod"] is not None
+
+
+def test_status_reports_missing_summaries(client, make_project):
+    make_project(full_name="ms/a", readme_summary="中", readme_summary_en="en")
+    make_project(full_name="ms/b", readme_summary="中", readme_summary_en=None)
+    r = client.get("/status").json()
+    assert r["missing_summaries"] == 1

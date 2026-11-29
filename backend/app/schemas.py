@@ -33,6 +33,7 @@ class ProjectDetailOut(ProjectOut):
     created_at: datetime | None
     last_release_at: datetime | None
     category_name: str | None = None
+    is_delisted: bool = False  # 已软下线（不在榜单中）：前端详情页据此 noindex
 
 
 class TopSearchOut(BaseModel):

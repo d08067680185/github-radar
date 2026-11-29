@@ -13,7 +13,7 @@ logger = logging.getLogger(__name__)
 
 # 缓存结构版本：**任何带 cached() 的接口响应结构变化（加/删字段、改类型）都要 +1**。
 # 版本进 key 命名空间 → 旧结构缓存自然失效，根治「改结构忘清缓存 → Pydantic 校验 500」。
-_CACHE_VERSION = 2
+_CACHE_VERSION = 3  # 2026-11-29: is_delisted 过滤改变榜单结果
 _ROOT = "ghradar"
 _NAMESPACE = f"{_ROOT}:v{_CACHE_VERSION}"
 _DEFAULT_TTL = 3600  # 1 小时，与前端 ISR 对齐

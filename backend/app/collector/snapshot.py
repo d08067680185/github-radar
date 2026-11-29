@@ -19,7 +19,7 @@ def take_snapshots(db: Session, snapshot_date: date | None = None) -> int:
     projects = db.query(
         Project.id, Project.stars, Project.forks,
         Project.open_issues, Project.contributors,
-    ).all()
+    ).filter(Project.is_delisted.is_(False)).all()  # 下线项目数据已不再刷新，写进去只会是假平线
 
     count = 0
     for p in projects:

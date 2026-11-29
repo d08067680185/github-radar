@@ -121,6 +121,8 @@ def status_check():
             )
         ).scalar_one_or_none()
         out["db"] = True
+        from app.scorer.summarize import missing_summary_count
+        out["missing_summaries"] = missing_summary_count(db)
         if last:
             out["last_score_at"] = last.isoformat()
             out["data_stale"] = (datetime.now(timezone.utc) - last) > timedelta(hours=36)

@@ -35,7 +35,7 @@ def build_weekly_digest(db: Session, limit: int = 10) -> list[dict]:
         .join(span, span.c.pid == Project.id)
         .join(s0, (s0.project_id == span.c.pid) & (s0.snapshot_date == span.c.d0))
         .join(s1, (s1.project_id == span.c.pid) & (s1.snapshot_date == span.c.d1))
-        .where(Project.is_archived.is_(False), span.c.d1 > span.c.d0, gain > 0)
+        .where(Project.is_live, span.c.d1 > span.c.d0, gain > 0)
         .order_by(desc(gain))
         .limit(limit)
     ).all()
@@ -46,7 +46,7 @@ def build_weekly_digest(db: Session, limit: int = 10) -> list[dict]:
     # 回退：Trending（growth），再回退综合榜
     fallback = db.execute(
         select(Project)
-        .where(Project.is_archived.is_(False))
+        .where(Project.is_live)
         .order_by(desc(Project.growth_score), desc(Project.score))
         .limit(limit)
     ).scalars().all()

@@ -67,7 +67,7 @@ def project_standing(owner: str, name: str, db: Session = Depends(get_db)):
 
     def loader():
         cat = p.category
-        base = (Project.category == cat) & (Project.is_archived.is_(False))
+        base = (Project.category == cat) & (Project.is_live)
         total = db.scalar(select(func.count()).where(base)) or 0
         # 竞赛排名：领域内 score 严格更高者数 + 1（同分并列）
         higher = db.scalar(select(func.count()).where(base, Project.score > p.score)) or 0
@@ -183,7 +183,7 @@ def similar_projects(
         relevance = case((Project.category == p.category, 0), else_=1) if p.category else None
         stmt = (
             select(Project)
-            .where(Project.id != p.id, Project.is_archived.is_(False), or_(*conds))
+            .where(Project.id != p.id, Project.is_live, or_(*conds))
         )
         stmt = stmt.order_by(relevance, desc(Project.score)) if relevance is not None \
             else stmt.order_by(desc(Project.score))
@@ -215,3 +215,25 @@ def project_history(
         SnapshotPoint(date=r.snapshot_date, stars=r.stars, forks=r.forks)
         for r in rows
     ]
+
+
+@router.get("/sitemap/repos")
+def sitemap_repos(db: Session = Depends(get_db)):
+    """sitemap 用：全部在线项目的 full_name + 最近变化时间（按综合分降序，缓存 6h）。
+
+    比 rankings 接口轻得多（只取 3 列、无 200 上限），前端 sitemap.ts 用它生成全量
+    /repo/* 与 /org/* 条目，lastmod 取真实时间而非 now。
+    """
+    def loader():
+        rows = db.execute(
+            select(Project.full_name, Project.pushed_at, Project.fetched_at)
+            .where(Project.is_live)
+            .order_by(desc(Project.score))
+        ).all()
+        out = []
+        for full_name, pushed, fetched in rows:
+            ts = max([t for t in (pushed, fetched) if t is not None], default=None)
+            out.append({"full_name": full_name, "lastmod": ts.isoformat() if ts else None})
+        return out
+
+    return cached("sitemap_repos", {}, loader, ttl=6 * 3600)

@@ -115,6 +115,8 @@ export const api = {
   publicList: (slug: string) =>
     get<PublicList>(`/api/list/${encodeURIComponent(slug)}`, 300),
   digestArchive: () => get<DigestArchiveListItem[]>(`/api/digest/archive`),
+  /** sitemap 专用：全部在线项目 + 真实最近变化时间 */
+  sitemapRepos: () => get<{ full_name: string; lastmod: string | null }[]>(`/api/sitemap/repos`),
   digestArchiveDetail: (week: string) =>
     get<DigestArchiveDetail>(`/api/digest/archive/${encodeURIComponent(week)}`),
 };

@@ -11,7 +11,8 @@ CONTAINER="${PG_CONTAINER:-gh-radar-postgres}"
 DB_NAME="${POSTGRES_DB:-github_radar}"
 DB_USER="${POSTGRES_USER:-radar}"
 BACKUP_DIR="${1:-${BACKUP_DIR:-./backups}}"
-RETENTION_DAYS="${RETENTION_DAYS:-14}"   # 保留最近 N 天
+RETENTION_DAYS="${RETENTION_DAYS:-14}"   # 超过 N 天的备份可删除
+MIN_KEEP="${MIN_KEEP:-7}"                # 但无论多旧，始终保留最新的 N 份
 
 mkdir -p "$BACKUP_DIR"
 TS="$(date +%Y%m%d_%H%M%S)"
@@ -30,16 +31,22 @@ fi
 SIZE="$(du -h "$OUT" | cut -f1)"
 echo "[$(date)] 备份完成: $OUT ($SIZE)"
 
-# ---- 校验：备份文件非空 ----
-if [ ! -s "$OUT" ]; then
-  echo "[$(date)] ❌ 备份文件为空，删除并退出" >&2
+# ---- 校验：非空、gzip 完整、确实含核心表（pg_dump 失败时 gzip 出来的也是"非空"小文件）----
+if [ ! -s "$OUT" ] || ! gzip -t "$OUT" 2>/dev/null \
+   || ! gunzip -c "$OUT" | grep -q "project_snapshots"; then
+  echo "[$(date)] ❌ 备份文件无效（空/损坏/缺 project_snapshots），删除并退出" >&2
   rm -f "$OUT"
   exit 1
 fi
 
-# ---- 保留策略：删除超过 N 天的旧备份 ----
-find "$BACKUP_DIR" -name "ghradar_*.sql.gz" -type f -mtime +"$RETENTION_DAYS" -delete
-echo "[$(date)] 已清理 ${RETENTION_DAYS} 天前的旧备份。当前备份数: $(ls -1 "$BACKUP_DIR"/ghradar_*.sql.gz 2>/dev/null | wc -l | tr -d ' ')"
+# ---- 保留策略：超过 N 天的删除，但最新 MIN_KEEP 份永远保留 ----
+# （2026-11-29：站点暂停一个月后恢复，纯按天数删除会一次把全部旧备份清光、只剩 1 份）
+# 文件名含时间戳，按名字倒序即新→旧；跳过前 MIN_KEEP 份，其余超龄的才删
+ls -1 "$BACKUP_DIR"/ghradar_*.sql.gz 2>/dev/null | sort -r | tail -n +"$((MIN_KEEP + 1))" \
+  | while read -r f; do
+      if [ -n "$(find "$f" -mtime +"$RETENTION_DAYS" 2>/dev/null)" ]; then rm -f "$f"; fi
+    done
+echo "[$(date)] 已清理超过 ${RETENTION_DAYS} 天的旧备份（至少保留 ${MIN_KEEP} 份）。当前备份数: $(ls -1 "$BACKUP_DIR"/ghradar_*.sql.gz 2>/dev/null | wc -l | tr -d ' ')"
 
 # 恢复示例（注释）:
 #   gunzip -c backup.sql.gz | docker exec -i gh-radar-postgres psql -U radar -d github_radar

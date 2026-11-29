@@ -8,7 +8,7 @@
 import logging
 from datetime import datetime, date, timedelta, timezone
 
-from sqlalchemy import delete, select, func
+from sqlalchemy import update, delete, select, func
 from sqlalchemy.dialects.postgresql import insert as pg_insert
 from sqlalchemy.orm import Session
 
@@ -158,6 +158,7 @@ def discover(db: Session, min_stars: int | None = None, max_repos: int | None = 
         for f in _DT_FIELDS:
             row[f] = _parse_dt(row.get(f))
         row["last_seen_at"] = now  # 本次命中 → 刷新存活时间戳
+        row["is_delisted"] = False  # 曾软下线的项目再次被发现 → 自动复位
 
         stmt = pg_insert(Project).values(**row)
         # 已存在则更新变动字段（不动 score，由评分任务负责）
@@ -168,6 +169,7 @@ def discover(db: Session, min_stars: int | None = None, max_repos: int | None = 
                 "language", "topics", "license", "stars", "forks",
                 "watchers", "open_issues", "is_archived",
                 "created_at", "pushed_at", "last_release_at", "last_seen_at",
+                "is_delisted",
             )
         }
         stmt = stmt.on_conflict_do_update(
@@ -186,21 +188,24 @@ def discover(db: Session, min_stars: int | None = None, max_repos: int | None = 
     return count
 
 
-def prune_stale(db: Session, stale_days: int | None = None) -> int:
-    """清理僵尸项目：超过 N 天未被任何发现策略命中（删除/转移/长期跌出阈值）。
+def prune_stale(db: Session, stale_days: int | None = None, purge_days: int = 180) -> int:
+    """软下线僵尸项目：超过 N 天未被任何发现策略命中（删除/转移/长期跌出阈值）。
 
-    防止库随时间腐烂。返回删除条数。安全阀：只在库里有足量数据时才清，
-    避免某次 discover 异常导致 last_seen 未刷新而误删。
+    2026-11-29 起不再硬删除：硬删会经 FK CASCADE 连带删掉 project_snapshots，
+    项目暂时跌出阈值再回来时增长历史清零。现改为置 is_delisted=True（不出现在任何
+    公开榜单/搜索/sitemap，快照保留），再次被 discover 命中时自动复位。
+    下线超过 purge_days 仍未回来的才真正删除。返回本次新下线条数。
+
+    安全阀：在线项目里"僵尸"占比 > 50% 多半是采集异常（last_seen 没刷新），中止。
     """
     stale_days = stale_days or settings.discover_stale_days
-    cutoff = datetime.now(timezone.utc) - timedelta(days=stale_days)
+    now = datetime.now(timezone.utc)
+    cutoff = now - timedelta(days=stale_days)
 
-    total = db.execute(select(func.count()).select_from(Project)).scalar_one()
-    stale_count = db.execute(
-        select(func.count()).select_from(Project).where(Project.last_seen_at < cutoff)
-    ).scalar_one()
+    live = select(func.count()).select_from(Project).where(Project.is_delisted.is_(False))
+    total = db.execute(live).scalar_one()
+    stale_count = db.execute(live.where(Project.last_seen_at < cutoff)).scalar_one()
 
-    # 安全阀：若"僵尸"占比 > 50%，多半是采集出问题而非真僵尸，不删，仅告警
     if total > 0 and stale_count / total > 0.5:
         logger.warning("prune 中止：僵尸占比 %.0f%% 过高，疑似采集异常", stale_count / total * 100)
         db.add(CollectLog(task="prune", status="error",
@@ -208,9 +213,18 @@ def prune_stale(db: Session, stale_days: int | None = None) -> int:
         db.commit()
         return 0
 
-    db.execute(delete(Project).where(Project.last_seen_at < cutoff))
+    db.execute(
+        update(Project)
+        .where(Project.is_delisted.is_(False), Project.last_seen_at < cutoff)
+        .values(is_delisted=True)
+    )
+    purge_cutoff = now - timedelta(days=purge_days)
+    purged = db.execute(
+        delete(Project).where(Project.is_delisted.is_(True), Project.last_seen_at < purge_cutoff)
+    ).rowcount or 0
     db.add(CollectLog(task="prune", status="ok", repos_affected=stale_count,
-                      detail=f"removed stale (> {stale_days}d unseen)"))
+                      detail=f"delisted {stale_count} (> {stale_days}d unseen), purged {purged} (> {purge_days}d)"))
     db.commit()
-    logger.info("prune 完成：清理 %d 个僵尸项目（>%d 天未见）", stale_count, stale_days)
+    logger.info("prune 完成：下线 %d 个（>%d 天未见），彻底清理 %d 个（>%d 天）",
+                stale_count, stale_days, purged, purge_days)
     return stale_count

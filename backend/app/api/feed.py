@@ -116,7 +116,7 @@ def feed_new(
 ):
     """最新收录的高分项目 RSS（可按 category/language 过滤）。`?lang=en` 出英文版。"""
     en = lang == "en"
-    stmt = select(Project).where(Project.is_archived.is_(False))
+    stmt = select(Project).where(Project.is_live)
     if category:
         stmt = stmt.where(Project.category == category)
     if language:

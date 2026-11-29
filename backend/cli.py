@@ -80,7 +80,7 @@ def cmd_prune():
     db = SessionLocal()
     try:
         n = prune_stale(db)
-        print(f"✅ prune 完成：清理 {n} 个僵尸项目")
+        print(f"✅ prune 完成：软下线 {n} 个僵尸项目（快照保留）")
     finally:
         db.close()
 

@@ -28,7 +28,7 @@ def org_detail(owner: str, db: Session = Depends(get_db), sort: str = Query("sco
     def loader():
         rows = db.execute(
             select(Project)
-            .where(Project.owner == owner, Project.is_archived.is_(False))
+            .where(Project.owner == owner, Project.is_live)
             .order_by(*order_clauses(sort))
         ).scalars().all()
         if not rows:

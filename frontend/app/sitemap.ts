@@ -38,18 +38,19 @@ export default async function sitemap(): Promise<MetadataRoute.Sitemap> {
   ];
 
   try {
-    const [langs, cats, top, digests, topicList] = await Promise.all([
+    const [langs, cats, repos, digests, topicList] = await Promise.all([
       api.languages(),
       api.categories(),
-      api.top({ limit: 200 }),
+      api.sitemapRepos(),
       api.digestArchive().catch(() => []),
       api.topics(60).catch(() => []),
     ]);
     const topicPages: MetadataRoute.Sitemap = topicList.map((tp) =>
       entry(`/topic/${encodeURIComponent(tp.slug)}`, { lastModified: now, changeFrequency: "weekly", priority: 0.5 }),
     );
+    // 周报一经存档不再变化：lastmod 用其周日期
     const digestPages: MetadataRoute.Sitemap = digests.map((d) =>
-      entry(`/digest/${d.week_date}`, { lastModified: now, changeFrequency: "monthly", priority: 0.5 }),
+      entry(`/digest/${d.week_date}`, { lastModified: new Date(d.week_date), changeFrequency: "yearly", priority: 0.4 }),
     );
     const langPages: MetadataRoute.Sitemap = langs.map((l) =>
       entry(`/lang/${encodeURIComponent(l)}`, { lastModified: now, changeFrequency: "daily", priority: 0.6 }),
@@ -57,10 +58,22 @@ export default async function sitemap(): Promise<MetadataRoute.Sitemap> {
     const catPages: MetadataRoute.Sitemap = cats.map((c) =>
       entry(`/category/${c.slug}`, { lastModified: now, changeFrequency: "daily", priority: 0.6 }),
     );
-    const repoPages: MetadataRoute.Sitemap = top.map((p) =>
-      entry(`/repo/${p.full_name}`, { lastModified: now, changeFrequency: "daily", priority: 0.5 }),
+    // 全量项目详情页（原先只收前 200 个）；lastmod 取真实 push/采集时间，
+    // 让搜索引擎按真实变化重抓。按综合分降序，前 500 个优先级略高。
+    const ownerLast = new Map<string, Date>();
+    const repoPages: MetadataRoute.Sitemap = repos.map((r, i) => {
+      const lm = r.lastmod ? new Date(r.lastmod) : now;
+      const owner = r.full_name.split("/")[0];
+      const prev = ownerLast.get(owner);
+      if (!prev || lm > prev) ownerLast.set(owner, lm);
+      return entry(`/repo/${r.full_name}`, {
+        lastModified: lm, changeFrequency: "weekly", priority: i < 500 ? 0.6 : 0.4,
+      });
+    });
+    const orgPages: MetadataRoute.Sitemap = [...ownerLast.entries()].map(([owner, lm]) =>
+      entry(`/org/${encodeURIComponent(owner)}`, { lastModified: lm, changeFrequency: "weekly", priority: 0.3 }),
     );
-    return [...staticPages, ...langPages, ...catPages, ...repoPages, ...digestPages, ...topicPages];
+    return [...staticPages, ...langPages, ...catPages, ...repoPages, ...orgPages, ...digestPages, ...topicPages];
   } catch {
     return staticPages;
   }

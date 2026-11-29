@@ -21,7 +21,7 @@ docker compose up -d           # 本地开发用的 pg + redis（非生产编排
 ```
 测试分两类：纯函数单测（classify/scoring/sharding，无需 DB）始终跑；**集成测试**（`test_api.py`/`test_auth_flow.py`，TestClient + 真实库）需 Postgres，连不上自动 skip。集成测试用独立库 `github_radar_test`（conftest 自动建），`TEST_DATABASE_URL` 可覆盖。`conftest._no_redis` 测试中禁用 Redis 缓存/限流避免串数据。
 
-`cli.py` 子命令：`initdb` / `discover` / `snapshot` / `score` / `prune`（清僵尸）/ `summarize`（AI 中文简介回填）/ `pipeline` / `seed`。**`score` 和 `pipeline` 会自动失效 Redis 缓存**——手动改库后必须跑一次 `score`，否则前端读到旧榜单。
+`cli.py` 子命令：`initdb` / `discover` / `snapshot` / `score` / `prune`（软下线僵尸）/ `summarize`（API 生成简介，默认关闭）/ `export-missing` + `import-summaries`（离线/会话内补简介）/ `pipeline` / `seed`。**`score` 和 `pipeline` 会自动失效 Redis 缓存**——手动改库后必须跑一次 `score`，否则前端读到旧榜单。
 
 前端（`frontend/`）：
 ```bash
@@ -53,6 +53,9 @@ npm run e2e                    # Playwright 冒烟（需前后端都在跑）
 
 ### 采集器（`collector/`）— 多维度发现 + 绕过 1000 上限
 GitHub Search API 单查询硬上限 1000 条。`github_client.search_repos_sharded()` 用**自适应 star 区间二分**（高 star 优先）绕过：区间命中 >1000 就劈半递归，直到 ≤1000 再翻页，按 `github_id` 去重。`discover()` 用**策略表**编排三路并合并去重：`head`（头部按 star）+ `rising`（近期创建已有 star）+ `active`（近期有 push 的中小项目），全部走 `.env` 配置。client 内置多 token 轮换 + 5xx/限流重试 + 配额追踪（`quota_remaining`）。
+
+### 项目可见性：`Project.is_live`（2026-11-29）
+**所有公开查询一律用 `Project.is_live`（hybrid：未归档 且 未下线）过滤，不要再写 `is_archived.is_(False)`**。`prune_stale` 不再硬删除：>30 天未被发现的项目置 `is_delisted=True`（快照保留、不进榜单/搜索/sitemap、详情页仍可访问但 noindex），discover 再次命中自动复位；下线 >180 天才真删。安全阀只按在线项目算僵尸占比。`take_snapshots` 跳过下线项目。sitemap 用 `/api/sitemap/repos` 全量输出 repo + org，lastmod 取真实 pushed/fetched 时间。
 
 ### 缓存（`cache.py`）— 含版本化（改结构必读）
 榜单类查询（top/trending/stats/languages/categories）+ **项目详情（`project_detail`）+ standing + 收藏集读端点 + 分析读端点**都走 Redis 缓存（TTL 1h，分析 30min）；**`/api/search` 不走缓存**（每次实时查 + 算 count）。Redis 不可用时**自动降级直连 DB**。`invalidate_all()` 在 score/pipeline 后清缓存（保留 `:rl:` 限流键），`ratelimit.py` 复用同一 Redis 连接。

@@ -50,6 +50,8 @@ export async function generateMetadata({
   return {
     title,
     description: desc,
+    // 已软下线（不在榜单中）的项目页仍可访问，但不再让搜索引擎收录
+    ...(project.is_delisted ? { robots: { index: false } } : {}),
     alternates: { canonical: `/repo/${project.full_name}` },
     openGraph: { title, description: desc, type: "article" },
     twitter: { card: "summary", title, description: desc },

@@ -68,7 +68,7 @@ def _pending(db: Session, limit: int):
         select(Project)
         .where(
             or_(Project.readme_summary.is_(None), Project.readme_summary_en.is_(None)),
-            Project.is_archived.is_(False),
+            Project.is_live,
             or_(Project.description.is_not(None), func.cardinality(Project.topics) > 0),
         )
         .order_by(Project.score.desc())
@@ -179,3 +179,15 @@ def summarize_backfill(db: Session, limit: int | None = None) -> int:
     db.commit()
     logger.info("AI 简介(批量)完成：%d 条", n)
     return n
+
+
+def missing_summary_count(db: Session) -> int:
+    """在线项目中缺中文或英文简介的数量（/status 与 /admin/quality 展示，健康检查据此提醒补简介）。"""
+    from sqlalchemy import select, func, or_
+    return db.execute(
+        select(func.count()).select_from(Project).where(
+            Project.is_live,
+            or_(Project.readme_summary.is_(None), Project.readme_summary == "",
+                Project.readme_summary_en.is_(None), Project.readme_summary_en == ""),
+        )
+    ).scalar_one()

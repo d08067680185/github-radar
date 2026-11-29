@@ -22,6 +22,7 @@ export interface Project {
 }
 
 export interface ProjectDetail extends Project {
+  is_delisted?: boolean;
   contributors: number;
   watchers: number;
   created_at: string | null;

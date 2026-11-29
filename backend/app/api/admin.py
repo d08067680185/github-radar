@@ -87,6 +87,11 @@ def data_quality(db: Session = Depends(get_db)):
         select(func.count()).select_from(Project).where(Project.readme_summary.is_not(None))
     ).scalar_one()
     ai_summary_coverage = round(with_summary / total * 100, 1) if total else 0
+    from app.scorer.summarize import missing_summary_count
+    missing_summaries = missing_summary_count(db)
+    delisted = db.execute(
+        select(func.count()).select_from(Project).where(Project.is_delisted.is_(True))
+    ).scalar_one()
 
     # 有 ≥7 条快照的项目数（使用子查询）
     snap_subq = (
@@ -119,6 +124,8 @@ def data_quality(db: Session = Depends(get_db)):
         ).scalar_one(),
         "unclassified_pct": unclassified_pct,
         "ai_summary_coverage": ai_summary_coverage,
+        "missing_summaries": missing_summaries,
+        "delisted": delisted,
         "snapshot_coverage_7d": snapshot_coverage_7d,
         "active_subscribers": active_subscribers,
         "new_subscribers_7d": new_subscribers_7d,

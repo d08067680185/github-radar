@@ -65,7 +65,7 @@ def top_repos(db, days: int = 7, limit: int = 10) -> list[Project]:
     rows = db.execute(
         select(Project)
         .join(counts, counts.c.key == Project.full_name)
-        .where(Project.is_archived.is_(False))
+        .where(Project.is_live)
         .order_by(desc(counts.c.c))
         .limit(limit)
     ).scalars().all()

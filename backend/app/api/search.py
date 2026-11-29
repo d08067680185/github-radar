@@ -93,7 +93,7 @@ def suggest(
         stmt = (
             select(Project.full_name, Project.stars, Project.language, Project.category)
             .where(
-                Project.is_archived.is_(False),
+                Project.is_live,
                 or_(
                     func.lower(Project.full_name).like(contains),
                     func.lower(Project.description).like(contains),
@@ -132,11 +132,11 @@ def search(
         if nq:
             background.add_task(track, KIND_SEARCH, nq)
     base = _apply_filters(
-        select(Project).where(Project.is_archived.is_(False)), q, language, category, min_stars, created_after
+        select(Project).where(Project.is_live), q, language, category, min_stars, created_after
     )
     total = db.execute(
         _apply_filters(
-            select(func.count()).select_from(Project).where(Project.is_archived.is_(False)),
+            select(func.count()).select_from(Project).where(Project.is_live),
             q, language, category, min_stars, created_after,
         )
     ).scalar_one()

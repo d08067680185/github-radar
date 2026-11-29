@@ -109,7 +109,7 @@ def backfill(db: Session, top_n: int = 100, max_stars: int = 40000) -> int:
 
     projects = db.execute(
         select(Project)
-        .where(Project.is_archived.is_(False),
+        .where(Project.is_live,
                Project.stars > 200, Project.stars <= max_stars)
         .order_by(Project.score.desc())
         .limit(top_n)

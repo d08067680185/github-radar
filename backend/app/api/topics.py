@@ -22,7 +22,7 @@ def topics(db: Session = Depends(get_db), limit: int = Query(60, le=200)):
     def loader():
         unnested = (
             select(func.unnest(Project.topics).label("topic"))
-            .where(Project.is_archived.is_(False))
+            .where(Project.is_live)
             .subquery()
         )
         rows = db.execute(
@@ -51,13 +51,13 @@ def topic_projects(
     def count_loader():
         return db.execute(
             select(func.count()).select_from(Project)
-            .where(Project.is_archived.is_(False), Project.topics.any(topic))
+            .where(Project.is_live, Project.topics.any(topic))
         ).scalar_one()
 
     def loader():
         rows = db.execute(
             select(Project)
-            .where(Project.is_archived.is_(False), Project.topics.any(topic))
+            .where(Project.is_live, Project.topics.any(topic))
             .order_by(*order_clauses(sort))
             .offset(offset).limit(limit)
         ).scalars().all()
