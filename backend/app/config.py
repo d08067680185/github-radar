@@ -52,6 +52,9 @@ class Settings(BaseSettings):
 
     # AI 摘要 / 邮件
     anthropic_api_key: str = ""
+    # 每日流水线是否调用 Anthropic API 生成简介。2026-11-29 起默认关闭：简介改为
+    # 人工/会话内批量生成后用 `cli.py export-missing` + `cli.py import-summaries` 导入
+    summarize_enabled: bool = False
     summarize_model: str = "claude-haiku-4-5"   # 最便宜，一句话摘要够用
     summarize_max_per_run: int = 2500           # 单次最多生成多少条
     smtp_host: str = ""

@@ -8,6 +8,7 @@ from app.models import CollectLog
 from app.collector.discover import discover, prune_stale
 from app.collector.snapshot import take_snapshots
 from app.scorer.compute import compute_all
+from app.config import settings
 from app.scorer.summarize import summarize_backfill
 from app.cache import invalidate_all, acquire_job_lock
 
@@ -43,7 +44,8 @@ def daily_pipeline():
         except Exception:
             logger.exception("分析事件清理出错（不影响其余流水线）")
         try:
-            summarize_backfill(db)  # best-effort：无 key/余额不足时内部已优雅跳过
+            if settings.summarize_enabled:
+                summarize_backfill(db)  # best-effort：无 key/余额不足时内部已优雅跳过
         except Exception:
             logger.exception("AI 简介步骤出错（不影响其余流水线）")
         invalidate_all()

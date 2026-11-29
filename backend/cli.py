@@ -168,7 +168,64 @@ def cmd_seed():
         db.close()
 
 
+def cmd_export_missing():
+    """导出缺简介的项目为 JSONL（按综合分降序），供离线/会话内生成简介。
+    用法：python cli.py export-missing [输出路径，默认 stdout]"""
+    import json
+    from sqlalchemy import select, or_
+    from app.models import Project
+    out = open(sys.argv[2], "w") if len(sys.argv) > 2 else sys.stdout
+    db = SessionLocal()
+    try:
+        rows = db.execute(
+            select(Project).where(
+                Project.is_archived.is_(False),
+                or_(Project.readme_summary.is_(None), Project.readme_summary == "",
+                    Project.readme_summary_en.is_(None), Project.readme_summary_en == ""),
+            ).order_by(Project.score.desc())
+        ).scalars().all()
+        for p in rows:
+            out.write(json.dumps({
+                "id": p.id, "full_name": p.full_name, "language": p.language,
+                "topics": (p.topics or [])[:8], "description": (p.description or "")[:300],
+            }, ensure_ascii=False) + "\n")
+        print(f"导出 {len(rows)} 个缺简介项目", file=sys.stderr)
+    finally:
+        if out is not sys.stdout:
+            out.close()
+        db.close()
+
+
+def cmd_import_summaries():
+    """导入简介：JSON 文件 {project_id: [中文, 英文]}。只填空字段，不覆盖已有，幂等。
+    用法：python cli.py import-summaries 文件.json"""
+    import json
+    from app.models import Project
+    from app.cache import invalidate_all
+    data = json.load(open(sys.argv[2]))
+    db = SessionLocal()
+    n = 0
+    try:
+        for pid, pair in data.items():
+            p = db.get(Project, int(pid))
+            if p is None or not isinstance(pair, list) or len(pair) != 2:
+                continue
+            zh, en = (pair[0] or "").strip(), (pair[1] or "").strip()
+            if zh and not p.readme_summary:
+                p.readme_summary = zh[:300]
+                n += 1
+            if en and not p.readme_summary_en:
+                p.readme_summary_en = en[:300]
+                n += 1
+        db.commit()
+        invalidate_all()
+        print(f"✅ 导入 {n} 个简介字段（{len(data)} 个项目）")
+    finally:
+        db.close()
+
+
 COMMANDS = {
+    "export-missing": cmd_export_missing, "import-summaries": cmd_import_summaries,
     "initdb": cmd_initdb, "discover": cmd_discover, "snapshot": cmd_snapshot,
     "score": cmd_score, "prune": cmd_prune, "summarize": cmd_summarize,
     "backfill": cmd_backfill,
