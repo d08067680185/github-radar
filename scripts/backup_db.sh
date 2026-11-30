@@ -33,7 +33,9 @@ echo "[$(date)] 备份完成: $OUT ($SIZE)"
 
 # ---- 校验：非空、gzip 完整、确实含核心表（pg_dump 失败时 gzip 出来的也是"非空"小文件）----
 if [ ! -s "$OUT" ] || ! gzip -t "$OUT" 2>/dev/null \
-   || ! gunzip -c "$OUT" | grep -q "project_snapshots"; then
+   || ! gunzip -c "$OUT" | grep -c "project_snapshots" >/dev/null; then
+  # 2026-11-30：原来用 grep -q，找到就提前退出，gunzip 再写就收到 SIGPIPE(141)，
+  # 配合 set -o pipefail 把好备份当成坏的删掉了（11-30 12:00 那份 11M 被误删）。grep -c 会读完整个流
   echo "[$(date)] ❌ 备份文件无效（空/损坏/缺 project_snapshots），删除并退出" >&2
   rm -f "$OUT"
   exit 1
