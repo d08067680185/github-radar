@@ -147,6 +147,7 @@ GitHub Search API 单查询硬上限 1000 条。`github_client.search_repos_shar
 > - **改了带 `cached()` 的接口响应结构 → 必 `_CACHE_VERSION += 1`**（见缓存段），否则 stale→500。
 > - **数据/列表页一律 `export const dynamic="force-dynamic"`，别用 `revalidate` ISR**——否则部署/构建期后端不可达会把空数据烤进静态页长期服务。
 > - **fetch 一律走 `lib/api.ts` 的 `get/getPaged`（默认 `cache:"no-store"`），别给 fetch 传 `next:{revalidate}`**——`force-dynamic` 管不住 fetch 级 Data Cache（2026-07-14 事故：空库期的 `[]` 被持久化到容器磁盘缓存，后端恢复后全站仍「暂无数据」，需手动清 `.next/cache` 才恢复）。仅 extras/热门统计等低风险端点可显式传 revalidate。新鲜度靠后端 Redis 缓存兜底，前端不缓存不会加重 DB 压力。
+> - **Postgres 数据在 external 命名卷 `github-radar-pgdata`（2026-11-30 从宿主目录挂载迁回）**：宿主目录挂载经 Docker Desktop 文件共享，11-30 整体冻结过一次（DB 不能 fork/写盘，只能重启整个 Docker）。新机器部署前先 `docker volume create github-radar-pgdata`；**Docker Desktop 重置/卸载会清掉卷 → 动之前先跑备份**，恢复靠 `scripts/backup_db.sh` 的 dump 或异地加密备份。**改 compose 里 postgres 的卷/配置时先停掉部署机的 auto-pull**：auto-pull 的 `up -d backend` 会连带按新配置重建 postgres，卷没准备好就会起一个空库。
 > - **只改前端就只 rebuild `frontend`**；改后端或加迁移要 rebuild `backend`（入口自动迁移）。
 > - 具体部署机/SSH/凭证等基础设施细节不写进本公开仓库（见私有部署笔记）。
 

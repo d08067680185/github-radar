@@ -7,16 +7,26 @@ services:
   postgres:
     image: postgres:16-alpine
     restart: unless-stopped
+    # 2026-10-24：日志原来没有上限，backend 已涨到 374MB；和其他项目一样限 10MB×3
+    logging: { driver: json-file, options: { max-size: "10m", max-file: "3" } }
+    mem_limit: 384m
     environment:
       POSTGRES_USER: ${POSTGRES_USER:-radar}
       POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:?must set}
       POSTGRES_DB: ${POSTGRES_DB:-github_radar}
     volumes:
-      # 主机目录挂载（勿用命名卷）：2026-07-15 Docker Desktop 重置 + down -v 连环事故
-      # 把命名卷里的快照历史清了两次——bind mount 后 down -v / Docker 重置都动不到数据
-      - ./pgdata:/var/lib/postgresql/data
+      # 2026-11-30 起改回命名卷（Docker VM 内部 ext4），不再用宿主目录挂载：
+      #   11-30 12:20 宿主目录挂载（~/Documents/claude → 外置盘 /Volumes/D，经 Docker Desktop
+      #   文件共享）上的数据库整体冻结——postgres 不能 fork、checkpoint 写不完，同一时刻
+      #   movie-lite 的 SQLite 也卡死，只能重启整个 Docker Desktop，全站 502。
+      # 当初改 bind mount 是防 07-15「Docker 重置 + down -v」清空命名卷，现在的防线：
+      #   ① external 卷：docker compose down -v 不会删它（卷要先手动 docker volume create）
+      #   ② 每日本机 pg_dump（scripts/backup_db.sh）+ 每日异地加密备份（私有仓库 radar-backup）
+      #   Docker Desktop「重置/卸载」仍会清掉它 → 只能从备份恢复，操作前先跑一次备份
+      - pgdata:/var/lib/postgresql/data
     healthcheck:
-      test: ["CMD-SHELL", "pg_isready -U ${POSTGRES_USER:-radar}"]
+      # -d 必须写：不写时按用户名连同名库 "radar"（不存在），每 10 秒刷一条 FATAL 日志
+      test: ["CMD-SHELL", "pg_isready -U ${POSTGRES_USER:-radar} -d ${POSTGRES_DB:-github_radar}"]
       interval: 10s
       timeout: 5s
       retries: 10
@@ -24,6 +34,9 @@ services:
   redis:
     image: redis:7-alpine
     restart: unless-stopped
+    # 2026-10-24：日志原来没有上限，backend 已涨到 374MB；和其他项目一样限 10MB×3
+    logging: { driver: json-file, options: { max-size: "10m", max-file: "3" } }
+    mem_limit: 128m
     healthcheck:
       test: ["CMD", "redis-cli", "ping"]
       interval: 10s
@@ -33,7 +46,20 @@ services:
   backend:
     build: ./backend
     restart: unless-stopped
+    # 2026-10-24：日志原来没有上限，backend 已涨到 374MB；和其他项目一样限 10MB×3
+    logging: { driver: json-file, options: { max-size: "10m", max-file: "3" } }
     env_file: .env.prod
+    # 2026-09-12：daily_pipeline 曾把整机 3GB Docker VM 挤爆，OOM killer 连坐杀了别的项目容器。
+    # 加个本容器自己的硬顶：真撑爆也只炸自己（uvicorn worker 被 OOM 重启），不牵连隔壁项目。
+    mem_limit: 768m
+    # 2026-11-30：原来没有 healthcheck，部署机 site-healthcheck 的「unhealthy 自动重启」覆盖不到它。
+    # 探 /healthz（只看进程是否还能响应）而不是 /status——数据库挂了重启后端没用，那由 postgres 自己的检查负责
+    healthcheck:
+      test: ["CMD", "python", "-c", "import urllib.request; urllib.request.urlopen('http://localhost:8077/healthz', timeout=5)"]
+      interval: 30s
+      timeout: 10s
+      retries: 3
+      start_period: 60s
     environment:
       DATABASE_URL: postgresql+psycopg://${POSTGRES_USER:-radar}:${POSTGRES_PASSWORD}@postgres:5432/${POSTGRES_DB:-github_radar}
       REDIS_URL: redis://redis:6379/0
@@ -49,6 +75,9 @@ services:
         API_BASE: http://backend:8077
         SITE_URL: ${SITE_URL:?must set}
     restart: unless-stopped
+    # 2026-10-24：日志原来没有上限，backend 已涨到 374MB；和其他项目一样限 10MB×3
+    logging: { driver: json-file, options: { max-size: "10m", max-file: "3" } }
+    mem_limit: 320m
     # 只绑到 127.0.0.1，避免直接对公网暴露；由宿主 nginx 反代
     ports:
       - "127.0.0.1:${WEB_PORT:-8090}:3000"
@@ -57,3 +86,8 @@ services:
       SITE_URL: ${SITE_URL}
     depends_on:
       - backend
+
+volumes:
+  pgdata:
+    external: true          # 先 docker volume create github-radar-pgdata；down -v 不会删 external 卷
+    name: github-radar-pgdata
