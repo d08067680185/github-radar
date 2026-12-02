@@ -72,7 +72,14 @@ class GitHubClient:
             time.sleep(3)
             raise RateLimitError(f"server error: {resp.status_code}")
         resp.raise_for_status()
-        data = resp.json()
+        try:
+            data = resp.json()
+        except ValueError:
+            # 200 但响应体不是 JSON（网关抖动返回空/HTML）：和 5xx 一样重试。
+            # 2026-12-01 就是这个 JSONDecodeError 没被重试，整条流水线中断、当天没出数据
+            logger.warning("GitHub 返回非 JSON 响应（%s 字节），重试中", len(resp.content))
+            time.sleep(3)
+            raise RateLimitError("non-json response")
         if "errors" in data:
             # RATE_LIMITED 错误也走重试
             for err in data["errors"]:
